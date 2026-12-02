@@ -372,6 +372,7 @@ model Candidature {
   statut         StatutCandidature @default(BROUILLON)
   dateSoumission DateTime?
   dateCreation   DateTime          @default(now())
+  brouillonDemarre Boolean @default(false) @map("brouillon_demarre")
 
   utilisateurId String
   utilisateur   Utilisateur @relation(fields: [utilisateurId], references: [id], onDelete: Cascade)
@@ -379,6 +380,17 @@ model Candidature {
   /// Cible : opportunité issue du scraper (`opportunities_processed.id`, UUID)
   opportuniteId String               @db.VarChar(36)
   opportunite   OpportunityProcessed @relation(fields: [opportuniteId], references: [id], onDelete: Cascade)
+
+  // ✨ CHAMPS POUR LE BROUILLON (ajoutés manuellement)
+  scoreCompletude       Int?      @default(0) @map("score_completude")
+  champsPreRemplis      String?   @db.LongText @map("champs_pre_remplis")
+  champsManquants       String?   @db.LongText @map("champs_manquants")
+  reponsesFormulaire    String?   @db.LongText @map("reponses_formulaire")
+  lettreMotivation      String?   @db.Text @map("lettre_motivation")
+  lettreMotivationGeneree Boolean? @default(false) @map("lettre_motivation_generee")
+  documentsAdditionnels String?   @db.LongText @map("documents_additionnels")
+  cvUrl                 String?   @db.VarChar(255) @map("cv_url")
+  dateMiseAJour         DateTime? @default(now()) @updatedAt @map("date_mise_a_jour") @db.DateTime(0)
 
   @@unique([utilisateurId, opportuniteId])
   @@map("candidatures")

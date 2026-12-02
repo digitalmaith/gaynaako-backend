@@ -17,6 +17,7 @@ import { ChatModule } from './chat/chat.module';
 import { RecommandationsModule } from './recommandations/recommandations.module';
 import { PipelineModule } from './admin/pipeline/pipeline.module';
 import { StrategyModule } from './strategy/strategy.module';
+import { BrouillonsModule } from './brouillons/brouillons.module';
 
 @Module({
   imports: [
@@ -42,6 +43,7 @@ import { StrategyModule } from './strategy/strategy.module';
     RecommandationsModule,
     PipelineModule,
     StrategyModule,
+    BrouillonsModule,
   ],
   providers: [
     {
