@@ -1,3 +1,4 @@
+// src/opportunites/opportunites.service.ts
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import { OpportuniteRepository } from './repositories/opportunite.repository';
 import { CreateOpportuniteDto } from './dto/create-opportunite.dto';
@@ -5,9 +6,10 @@ import { UpdateOpportuniteDto } from './dto/update-opportunite.dto';
 import { ImportOpportuniteDto } from './dto/import-opportunite.dto';
 import { ListOpportunitesQueryDto } from './dto/list-opportunites-query.dto';
 import { OrigineOpportunite } from '../generated/prisma/enums';
+import { SearchOpportunitesQueryDto } from './dto/search-opportunites-query.dto';
 
 @Injectable()
-export class OpportunitesService {
+export class OpportunitiesService {
   constructor(private readonly opportuniteRepository: OpportuniteRepository) {}
 
   async listOpportunites(query: ListOpportunitesQueryDto) {
@@ -25,7 +27,10 @@ export class OpportunitesService {
       take: limit,
     });
 
-    return { items, meta: { total, page, limit, totalPages: Math.ceil(total / limit) } };
+    return {
+      items,
+      meta: { total, page, limit, totalPages: Math.ceil(total / limit) },
+    };
   }
 
   async getById(id: string) {
@@ -66,8 +71,9 @@ export class OpportunitesService {
   async restore(id: string) {
     const opp = await this.opportuniteRepository.findByIdIncludingDeleted(id);
     if (!opp) throw new NotFoundException('Opportunité introuvable');
-    if (!opp.supprimeLe) throw new BadRequestException("Cette opportunité n'est pas supprimée");
-
+    if (!opp.supprimeLe) {
+      throw new BadRequestException("Cette opportunité n'est pas supprimée");
+    }
     return this.opportuniteRepository.restore(id);
   }
 
@@ -94,5 +100,26 @@ export class OpportunitesService {
 
     const created = await this.opportuniteRepository.create(data);
     return { opportunite: created, cree: true };
+  }
+
+  async searchPublic(query: SearchOpportunitesQueryDto) {
+    const page = query.page ?? 1;
+    const limit = query.limit ?? 20;
+    const skip = (page - 1) * limit;
+
+    const { items, total } = await this.opportuniteRepository.findManyPaginated({
+      type: query.type,
+      secteurId: query.secteurId,
+      pays: query.pays,
+      search: query.search,
+      inclureExpirees: query.inclureExpirees,
+      skip,
+      take: limit,
+    });
+
+    return {
+      items,
+      meta: { total, page, limit, totalPages: Math.ceil(total / limit) },
+    };
   }
 }

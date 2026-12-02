@@ -1,18 +1,19 @@
-import { Body, Controller, Post } from '@nestjs/common';
-import { ApiTags } from '@nestjs/swagger';
-import { OpportunitesService } from '../opportunites.service';
+import { Body, Controller, Post, UseGuards, Logger } from '@nestjs/common';
+import { ApiSecurity, ApiTags } from '@nestjs/swagger';
+import { OpportunitiesService } from '../opportunites.service';
 import { ImportOpportuniteDto } from '../dto/import-opportunite.dto';
+import { AiApiKeyGuard } from '../guards/ai-api-key.guard';
 
-// ⚠️  sécurité : cet endpoint n'a AUCUNE protection pour l'instant.
-// Une fois le mécanisme d'authentification convenu avec l'équipe IA
-// (clé API, JWT dédié...), ajouter le guard correspondant ici.
 @ApiTags('integrations')
+@ApiSecurity('x-api-key')
+@UseGuards(AiApiKeyGuard)
 @Controller('integrations/ai/opportunites')
 export class AiImportController {
-  constructor(private readonly opportunitesService: OpportunitesService) {}
+  private readonly logger = new Logger(AiImportController.name);
+  constructor(private readonly opportunitesService: OpportunitiesService) {}
 
   @Post()
-  import(@Body() dto: ImportOpportuniteDto) {
+  importOpportunite(@Body() dto: ImportOpportuniteDto) {
     return this.opportunitesService.importFromAi(dto);
   }
 }

@@ -10,6 +10,14 @@ import { ReferenceModule } from './reference/reference.module';
 import { AdminModule } from './admin/admin.module';
 import { UsersModule } from './users/users.module';
 import { OpportunitesModule } from './opportunites/opportunites.module';
+import { CandidaturesModule } from './candidatures/candidatures.module';
+import { FavorisModule } from './favoris/favoris.module';
+import { AbonnementsModule } from './abonnements/abonnements.module';
+import { ChatModule } from './chat/chat.module';
+import { RecommandationsModule } from './recommandations/recommandations.module';
+import { PipelineModule } from './admin/pipeline/pipeline.module';
+import { StrategyModule } from './strategy/strategy.module';
+import { BrouillonsModule } from './brouillons/brouillons.module';
 
 @Module({
   imports: [
@@ -28,6 +36,14 @@ import { OpportunitesModule } from './opportunites/opportunites.module';
     AdminModule,
     UsersModule,
     OpportunitesModule,
+    CandidaturesModule,
+    FavorisModule,
+    AbonnementsModule,
+    ChatModule,
+    RecommandationsModule,
+    PipelineModule,
+    StrategyModule,
+    BrouillonsModule,
   ],
   providers: [
     {

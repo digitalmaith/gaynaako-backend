@@ -1,3 +1,18 @@
+// Workflow : modifier ce schéma, puis `npx prisma migrate dev --name <nom>`.
+//
+// Les opportunités proviennent de DEUX sources distinctes :
+//   1. `opportunites`            -> créées par admin/users
+//   2. `opportunities_processed` -> issues du scraper
+//
+// Les RECOMMANDATIONS pointent uniquement vers `opportunities_processed`.
+//
+// Les tables du scraper (`opportunities_processed`, `sources_scraping`, `sectors`,
+// `countries`) sont décrites ici. Si leur structure change en SQL, reporter le
+// changement dans ce schéma et créer une migration.
+//
+// ATTENTION : ne jamais lancer `prisma db pull` sans `--print`. Sur MariaDB, il
+// réécrit ce fichier et transforme tous les champs Json en String.
+
 generator client {
   provider     = "prisma-client"
   output       = "../src/generated/prisma"
@@ -5,7 +20,7 @@ generator client {
 }
 
 datasource db {
-  provider = "postgresql"
+  provider = "mysql"
 }
 
 // ============================================================
@@ -68,8 +83,69 @@ enum Expediteur {
   BOT
 }
 
+enum OrigineOpportunite {
+  MANUELLE
+  IA
+}
+
+enum TypeDocument {
+  CV
+  PIECE_IDENTITE
+  REGISTRE_COMMERCE
+  NINEA
+  STATUTS_ENTREPRISE
+  ATTESTATION_FISCALE
+  ATTESTATION_SOCIALE
+  JUSTIFICATIF_DOMICILE
+  ATTESTATION
+  AUTRE
+  BUSINESS_PLAN
+  ETATS_FINANCIERS
+  PORTFOLIO
+  RIB
+  ORGANIGRAMME
+  COMPANY_PROFILE
+  REFERENCES_CLIENTS
+  RECEPISSE
+  AGREMENT
+  MANUEL_PROCEDURES
+  RAPPORT_ACTIVITES
+  REFERENCES_BAILLEURS
+}
+
+enum CycleFacturation {
+  MENSUEL
+  ANNUEL
+}
+
+enum StatutAbonnement {
+  EN_ATTENTE
+  ACTIF
+  EXPIRE
+  ANNULE
+  ECHEC_PAIEMENT
+}
+
+enum StatutTransaction {
+  EN_ATTENTE
+  REUSSIE
+  ECHOUEE
+  REMBOURSEE
+}
+
+enum FournisseurPaiement {
+  WAVE
+  ORANGE_MONEY
+}
+
+enum TypeSourceScraping {
+  html
+  puppeteer
+  api
+}
+
 // ============================================================
-// INSCRIPTION (staging avant validation OTP)
+// INSCRIPTION + OTP
 // ============================================================
 
 model RefreshToken {
@@ -92,17 +168,12 @@ model PendingRegistration {
   prenom        String
   motDePasse    String
   role          RoleUtilisateur
-  // Champs specifiques au role, valides par DTO avant stockage
   donneesProfil Json
   createdAt     DateTime        @default(now())
   updatedAt     DateTime        @updatedAt
 
   @@map("pending_registrations")
 }
-
-// ============================================================
-// OTP (verification email + reset mot de passe)
-// ============================================================
 
 model OtpVerification {
   id        String     @id @default(uuid())
@@ -119,7 +190,7 @@ model OtpVerification {
 }
 
 // ============================================================
-// UTILISATEUR (table commune) + profils de specialisation 1-1
+// UTILISATEUR + profils
 // ============================================================
 
 model Utilisateur {
@@ -132,6 +203,8 @@ model Utilisateur {
   statut       StatutUtilisateur @default(ACTIF)
   dateCreation DateTime          @default(now())
   supprimeLe   DateTime?
+  avatarUrl    String?  @map("avatar_url") @db.Text
+  telephone    String?  @db.VarChar(30)
 
   entrepreneur   EntrepreneurProfile?
   pme            PmeProfile?
@@ -143,17 +216,17 @@ model Utilisateur {
   recommandations Recommandation[]
   conversations   ChatbotConversation[]
   notifications   Notification[]
-  refreshTokens RefreshToken[]
-  documents DocumentUtilisateur[]
+  refreshTokens   RefreshToken[]
+  documents       DocumentUtilisateur[]
+  abonnements     Abonnement[]
 
   @@map("utilisateurs")
 }
 
-
 model EntrepreneurProfile {
-  id               String      @id @default(uuid())
-  utilisateurId    String      @unique
-  utilisateur      Utilisateur @relation(fields: [utilisateurId], references: [id], onDelete: Cascade)
+  id            String      @id @default(uuid())
+  utilisateurId String      @unique
+  utilisateur   Utilisateur @relation(fields: [utilisateurId], references: [id], onDelete: Cascade)
 
   secteurId String
   secteur   Secteur @relation(fields: [secteurId], references: [id])
@@ -161,8 +234,10 @@ model EntrepreneurProfile {
   paysId String
   pays   Pays   @relation(fields: [paysId], references: [id])
 
+  logoUrl String? @map("logo_url") @db.Text
+
   domaineExpertise String
-  objectifs        String?
+  objectifs        String? @db.Text
 
   @@map("entrepreneur_profiles")
 }
@@ -172,20 +247,22 @@ model PmeProfile {
   utilisateurId String      @unique
   utilisateur   Utilisateur @relation(fields: [utilisateurId], references: [id], onDelete: Cascade)
   nomEntreprise String
-  secteurs      Secteur[]
   logoUrl       String?
+
+  secteurs Secteur[]
 
   @@map("pme_profiles")
 }
 
 model OngProfile {
-  id                   String                @id @default(uuid())
-  utilisateurId        String                @unique
-  utilisateur          Utilisateur           @relation(fields: [utilisateurId], references: [id], onDelete: Cascade)
-  nomOrganisation      String
+  id              String      @id @default(uuid())
+  utilisateurId   String      @unique
+  utilisateur     Utilisateur @relation(fields: [utilisateurId], references: [id], onDelete: Cascade)
+  nomOrganisation String
+  mission         String?     @db.Text
+  logoUrl         String?
+
   domainesIntervention DomaineIntervention[]
-  mission              String?
-  logoUrl              String?
 
   @@map("ong_profiles")
 }
@@ -204,24 +281,47 @@ model AdministrateurProfile {
 }
 
 // ============================================================
-// OPPORTUNITES & COLLECTE IA
+// RÉFÉRENTIELS
 // ============================================================
 
 model Secteur {
-  id           String        @id @default(uuid())
-  nom          String        @unique
-  opportunites Opportunite[]
+  id   String @id @default(uuid())
+  nom  String @unique
 
+  opportunites  Opportunite[]
   entrepreneurs EntrepreneurProfile[]
   pmes          PmeProfile[]
 
   @@map("secteurs")
 }
 
+model Pays {
+  id   String  @id @default(uuid())
+  nom  String  @unique
+  code String? @unique
+
+  entrepreneurs EntrepreneurProfile[]
+
+  @@map("pays")
+}
+
+model DomaineIntervention {
+  id   String @id @default(uuid())
+  nom  String @unique
+
+  ongs OngProfile[]
+
+  @@map("domaines_intervention")
+}
+
+// ============================================================
+// OPPORTUNITÉS & ÉMETTEURS
+// ============================================================
+
 model Emetteur {
   id                String         @id @default(uuid())
   nom               String
-  url               String
+  url               String         @db.Text
   type              TypeEmetteur
   frequenceCollecte String
   dernierScan       DateTime?
@@ -235,20 +335,15 @@ model Emetteur {
   @@map("emetteurs")
 }
 
-enum OrigineOpportunite {
-  MANUELLE
-  IA
-}
-
 model Opportunite {
   id                  String             @id @default(uuid())
   externalId          String?            @unique
   titre               String
-  description         String
+  description         String             @db.Text
   type                TypeOpportunite
   pays                String
   dateLimite          DateTime
-  criteresEligibilite String?
+  criteresEligibilite String?            @db.Text
   origine             OrigineOpportunite @default(MANUELLE)
   dateCreation        DateTime           @default(now())
   supprimeLe          DateTime?
@@ -262,15 +357,14 @@ model Opportunite {
   administrateurId String?
   administrateur   AdministrateurProfile? @relation("AdminGereOpportunite", fields: [administrateurId], references: [id])
 
-  candidatures    Candidature[]
-  favoris         Favori[]
-  recommandations Recommandation[]
+  //candidatures Candidature[]
+  favoris      Favori[]
 
   @@map("opportunites")
 }
 
 // ============================================================
-// INTERACTIONS UTILISATEUR
+// INTERACTIONS
 // ============================================================
 
 model Candidature {
@@ -278,12 +372,25 @@ model Candidature {
   statut         StatutCandidature @default(BROUILLON)
   dateSoumission DateTime?
   dateCreation   DateTime          @default(now())
+  brouillonDemarre Boolean @default(false) @map("brouillon_demarre")
 
   utilisateurId String
   utilisateur   Utilisateur @relation(fields: [utilisateurId], references: [id], onDelete: Cascade)
 
-  opportuniteId String
-  opportunite   Opportunite @relation(fields: [opportuniteId], references: [id], onDelete: Cascade)
+  /// Cible : opportunité issue du scraper (`opportunities_processed.id`, UUID)
+  opportuniteId String               @db.VarChar(36)
+  opportunite   OpportunityProcessed @relation(fields: [opportuniteId], references: [id], onDelete: Cascade)
+
+  // ✨ CHAMPS POUR LE BROUILLON (ajoutés manuellement)
+  scoreCompletude       Int?      @default(0) @map("score_completude")
+  champsPreRemplis      String?   @db.LongText @map("champs_pre_remplis")
+  champsManquants       String?   @db.LongText @map("champs_manquants")
+  reponsesFormulaire    String?   @db.LongText @map("reponses_formulaire")
+  lettreMotivation      String?   @db.Text @map("lettre_motivation")
+  lettreMotivationGeneree Boolean? @default(false) @map("lettre_motivation_generee")
+  documentsAdditionnels String?   @db.LongText @map("documents_additionnels")
+  cvUrl                 String?   @db.VarChar(255) @map("cv_url")
+  dateMiseAJour         DateTime? @default(now()) @updatedAt @map("date_mise_a_jour") @db.DateTime(0)
 
   @@unique([utilisateurId, opportuniteId])
   @@map("candidatures")
@@ -306,45 +413,57 @@ model Favori {
 model Recommandation {
   id              String   @id @default(uuid())
   scorePertinence Float
+  methodeMatching String   @default("ALGORITHMIQUE")
   dateGeneration  DateTime @default(now())
+
+  /// Notification email : false tant que l'utilisateur n'a pas été prévenu
+  notifiee         Boolean   @default(false)
+  dateNotification DateTime? @map("date_notification")
 
   utilisateurId String
   utilisateur   Utilisateur @relation(fields: [utilisateurId], references: [id], onDelete: Cascade)
 
-  opportuniteId String
-  opportunite   Opportunite @relation(fields: [opportuniteId], references: [id], onDelete: Cascade)
+  /// Cible unique : opportunité issue du scraper (`opportunities_processed.id`, UUID)
+  opportunityProcessedId String               @db.VarChar(36)
+  opportunityProcessed   OpportunityProcessed @relation(fields: [opportunityProcessedId], references: [id], onDelete: Cascade)
 
+  @@unique([utilisateurId, opportunityProcessedId])
+  @@index([notifiee, dateNotification], map: "idx_reco_notifiee")
   @@map("recommandations")
 }
 
 model ChatbotConversation {
-  id        String   @id @default(uuid())
-  dateDebut DateTime @default(now())
-
-  utilisateurId String
-  utilisateur   Utilisateur @relation(fields: [utilisateurId], references: [id], onDelete: Cascade)
+  id             String   @id @default(uuid())
+  utilisateurId  String?
+  utilisateur    Utilisateur? @relation(fields: [utilisateurId], references: [id], onDelete: Cascade)
+  titre          String   @default("Nouvelle conversation")
+  nombreMessages Int      @default(0)
+  dateDebut      DateTime @default(now())
+  dateMaj        DateTime @updatedAt
 
   messages ChatMessage[]
 
+  @@index([utilisateurId])
   @@map("chatbot_conversations")
 }
 
 model ChatMessage {
-  id         String     @id @default(uuid())
-  contenu    String
-  expediteur Expediteur
-  horodatage DateTime   @default(now())
-
+  seq            Int                 @id @default(autoincrement())
+  id             String              @unique @default(uuid())
+  contenu        String              @db.Text
+  expediteur     Expediteur
+  horodatage     DateTime            @default(now()) @db.DateTime(3)
   conversationId String
   conversation   ChatbotConversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
 
+  @@index([conversationId, seq])
   @@map("chat_messages")
 }
 
 model Notification {
   id        String            @id @default(uuid())
   canal     CanalNotification
-  contenu   String
+  contenu   String            @db.Text
   dateEnvoi DateTime          @default(now())
   envoyee   Boolean           @default(false)
 
@@ -369,49 +488,196 @@ model JournalActivite {
   @@map("journaux_activite")
 }
 
-// Nouveaux modèles référentiels
-model Pays {
-  id            String                 @id @default(uuid())
-  nom           String                 @unique
-  code          String?                @unique // ISO 3166-1 alpha-2, ex: "SN"
-  entrepreneurs EntrepreneurProfile[]
-
-  @@map("pays")
-}
-
-model DomaineIntervention {
-  id   String       @id @default(uuid())
-  nom  String       @unique
-  ongs OngProfile[]
-
-  @@map("domaines_intervention")
-}
-
-enum TypeDocument {
-  CV
-  PIECE_IDENTITE
-  REGISTRE_COMMERCE
-  NINEA
-  STATUTS_ENTREPRISE
-  ATTESTATION_FISCALE
-  ATTESTATION_SOCIALE
-  JUSTIFICATIF_DOMICILE
-  ATTESTATION
-  AUTRE
-}
+// ============================================================
+// DOCUMENTS
+// ============================================================
 
 model DocumentUtilisateur {
-  id            String       @id @default(uuid())
-  utilisateurId String
-  utilisateur   Utilisateur  @relation(fields: [utilisateurId], references: [id], onDelete: Cascade)
-  type          TypeDocument
-  libelle       String
-  url           String
-  nomFichier    String
-  mimeType      String
-  tailleOctets  Int
-  dateAjout     DateTime     @default(now())
+  id             String       @id @default(uuid())
+  utilisateurId  String
+  utilisateur    Utilisateur  @relation(fields: [utilisateurId], references: [id], onDelete: Cascade)
+  type           TypeDocument
+  libelle        String
+  publicId       String
+  resourceType   String
+  nomFichier     String
+  mimeType       String
+  tailleOctets   Int
+  dateExpiration DateTime?
+  dateAjout      DateTime     @default(now())
 
   @@index([utilisateurId])
   @@map("documents_utilisateur")
+}
+
+// ============================================================
+// ABONNEMENTS & PAIEMENTS
+// ============================================================
+
+model Plan {
+  id             String   @id @default(uuid())
+  nom            String   @unique
+  description    String?  @db.Text
+  prixMensuel    Int
+  prixAnnuel     Int
+  actif          Boolean  @default(true)
+  ordreAffichage Int      @default(0)
+  dateCreation   DateTime @default(now())
+
+  fonctionnalites PlanFonctionnalite[]
+  abonnements     Abonnement[]
+
+  @@map("plans")
+}
+
+model PlanFonctionnalite {
+  id     String @id @default(uuid())
+  planId String
+  plan   Plan   @relation(fields: [planId], references: [id], onDelete: Cascade)
+  cle    String
+  valeur String
+
+  @@unique([planId, cle])
+  @@index([planId])
+  @@map("plan_fonctionnalites")
+}
+
+model Abonnement {
+  id                 String           @id @default(uuid())
+  utilisateurId      String
+  utilisateur        Utilisateur      @relation(fields: [utilisateurId], references: [id], onDelete: Cascade)
+  planId             String
+  plan               Plan             @relation(fields: [planId], references: [id])
+  cycle              CycleFacturation
+  statut             StatutAbonnement @default(EN_ATTENTE)
+  dateDebut          DateTime?
+  dateFin            DateTime?
+  renouvellementAuto Boolean          @default(true)
+  dateCreation       DateTime         @default(now())
+  supprimeLe         DateTime?
+
+  transactions Transaction[]
+
+  @@index([utilisateurId])
+  @@index([planId])
+  @@index([statut])
+  @@map("abonnements")
+}
+
+model Transaction {
+  id               String              @id @default(uuid())
+  abonnementId     String
+  abonnement       Abonnement          @relation(fields: [abonnementId], references: [id], onDelete: Cascade)
+  fournisseur      FournisseurPaiement
+  referenceExterne String?             @unique
+  montant          Int
+  statut           StatutTransaction   @default(EN_ATTENTE)
+  dateCreation     DateTime            @default(now())
+  dateConfirmation DateTime?
+  metadonnees      Json?
+
+  @@index([abonnementId])
+  @@index([statut])
+  @@map("transactions")
+}
+
+// ============================================================
+// TABLES IA/SCRAPER
+// ============================================================
+
+model OpportunityProcessed {
+  id                          String    @id @db.VarChar(36)
+  oldId                       String?   @map("old_id") @db.VarChar(12)
+  sourceName                  String    @map("source_name") @db.VarChar(255)
+  sourceType                  String    @map("source_type")
+  title                       String    @db.VarChar(300)
+  description                 String?   @db.Text
+  url                         String    @db.Text
+  dateOriginal                String?   @map("date_original") @db.VarChar(255)
+  dateNormalized              DateTime? @map("date_normalized") @db.Date
+  country                     String?   @db.VarChar(100)
+  sectorId                    Int?      @map("sector_id")
+  sectors                     String?   @db.Text
+  opportunityType             String?   @map("opportunity_type") @default("autre")
+  organization                String?   @db.VarChar(200)
+  hasDescription              String?   @map("has_description") @default("non")
+  hasDate                     String?   @map("has_date") @default("non")
+  qualityScore                Int?      @map("quality_score") @default(0)
+  targetAudience              String?   @map("target_audience") @db.VarChar(100)
+  experienceRequired          String?   @map("experience_required") @db.VarChar(50)
+  budgetRange                 String?   @map("budget_range") @db.VarChar(100)
+  urgency                     String?   @db.VarChar(20)
+  complexityLevel             Int?      @map("complexity_level") @default(1)
+  suggestedProfiles           String?   @map("suggested_profiles") @db.Text
+  deadline                    DateTime? @db.Date
+  beneficiairesCibles         String?   @map("beneficiaires_cibles") @db.VarChar(500)
+  criteresEligibilite         String?   @map("criteres_eligibilite") @db.Text
+  montantFinancement          String?   @map("montant_financement") @db.VarChar(300)
+  documentsNecessaires        String?   @map("documents_necessaires") @db.Text
+  informationsComplementaires String?   @map("informations_complementaires") @db.Text
+  nlpAmounts                  Json?     @map("nlp_amounts")
+  nlpDeadlines                Json?     @map("nlp_deadlines")
+  nlpOrganizations            Json?     @map("nlp_organizations")
+  nlpEmails                   Json?     @map("nlp_emails")
+  nlpPhones                   Json?     @map("nlp_phones")
+  nlpKeywords                 Json?     @map("nlp_keywords")
+  nlpQualityScore             Int?      @map("nlp_quality_score") @default(0)
+  nlpProcessedAt              DateTime? @map("nlp_processed_at")
+  collectedAt                 DateTime  @map("collected_at") @default(now())
+  createdAt                   DateTime  @map("created_at") @default(now())
+  updatedAt                   DateTime  @default(now()) @map("updated_at") @updatedAt
+
+  recommandations Recommandation[]
+  candidatures    Candidature[]
+
+  @@index([country])
+  @@index([qualityScore])
+  @@index([collectedAt])
+  @@map("opportunities_processed")
+}
+
+model SourceScraping {
+  id             String             @id @default(uuid()) @db.VarChar(36)
+  nom            String             @db.VarChar(191)
+  url            String             @db.Text
+  type           TypeSourceScraping @default(html)
+  actif          Boolean            @default(true)
+
+  selectors      Json?
+  pagination     Json?
+  rateLimitMs    Int                @default(3000) @map("rate_limit_ms")
+
+  apiConfig      Json?              @map("api_config")
+
+  dernierScan    DateTime?          @map("dernier_scan")
+  dernierStatut  String?            @map("dernier_statut") @db.VarChar(50)
+  dernierMessage String?            @map("dernier_message") @db.Text
+  nbOpportunites Int                @default(0) @map("nb_opportunites")
+
+  dateCreation   DateTime           @default(now()) @map("date_creation")
+  dateMaj        DateTime           @default(now()) @updatedAt @map("date_maj")
+
+  @@index([actif], map: "idx_sources_actif")
+  @@map("sources_scraping")
+}
+
+model Sector {
+  id          Int      @id @default(autoincrement())
+  name        String   @unique @db.VarChar(100)
+  description String?  @db.Text
+  keywords    String?  @db.Text
+  createdAt   DateTime @default(now()) @map("created_at")
+
+  @@map("sectors")
+}
+
+model Country {
+  id        Int      @id @default(autoincrement())
+  name      String   @unique @db.VarChar(100)
+  code      String?  @db.VarChar(3)
+  region    String?  @db.VarChar(100)
+  keywords  String?  @db.Text
+  createdAt DateTime @default(now()) @map("created_at")
+
+  @@map("countries")
 }
